@@ -132,6 +132,42 @@ export function convertCurrency(amount, fromCurrency, toCurrency, models) {
     return amount * rate;
 }
 
+/**
+ * True only when a real exchange rate is known for both currencies.
+ * `convertCurrency` silently falls back to a rate of 1 when a rate is missing,
+ * which makes a display total in another currency show the unconverted number
+ * (e.g. 48,468.50 Bs displayed as $48468.50). Display-only helpers must hide
+ * the converted amount instead of showing a wrong one.
+ */
+export function canConvertCurrency(fromCurrency, toCurrency, models) {
+    const from = getCurrencyRecord(models, fromCurrency);
+    const to = getCurrencyRecord(models, toCurrency);
+    const companyCurrency = getCompanyCurrency(models);
+    if (!from || !to || !companyCurrency) {
+        return false;
+    }
+    if (from.id === to.id) {
+        return true;
+    }
+    const hasRate = (currency) =>
+        currency.id === companyCurrency.id ||
+        currency.inverse_rate > 0 ||
+        currency.rate > 0 ||
+        getLatestRate(models, currency.id)?.rate > 0;
+    return hasRate(from) && hasRate(to);
+}
+
+/**
+ * Like `convertCurrency`, but returns null instead of the unconverted amount
+ * when no exchange rate is available.
+ */
+export function convertCurrencyStrict(amount, fromCurrency, toCurrency, models) {
+    if (!canConvertCurrency(fromCurrency, toCurrency, models)) {
+        return null;
+    }
+    return convertCurrency(amount, fromCurrency, toCurrency, models);
+}
+
 export function formatPaymentCurrencyAmount(amount, currency) {
     const decimalPlaces = currency?.decimal_places ?? 2;
     return formatFloat(amount ?? 0, {

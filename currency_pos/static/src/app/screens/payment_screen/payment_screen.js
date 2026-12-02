@@ -2,9 +2,9 @@ import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment
 import { patch } from "@web/core/utils/patch";
 import {
     convertCurrency,
+    convertCurrencyStrict,
     getConfiguredPaymentCurrencyRateLabels,
 } from "../../utils/payment_currency_utils";
-import { convertCurrency as convertDisplayCurrency } from "../../../utils/currency_utils";
 
 patch(PaymentScreen.prototype, {
     getPaymentMethodRecord(methodOrId) {
@@ -178,16 +178,21 @@ patch(PaymentScreen.prototype, {
         }
         // Odoo 19 replaced getTotalDue() with the totalDue getter.
         const totalDue = this.currentOrder.totalDue;
-        const companyCurrency = this.pos.company.currency_id;
-        if (!companyCurrency || exchangeCurrency.id === companyCurrency.id) {
+        const orderCurrency = this.currentOrder.currency || this.pos.company.currency_id;
+        if (!orderCurrency || exchangeCurrency.id === orderCurrency.id) {
             return null;
         }
-        const convertedTotal = convertDisplayCurrency(
+        const convertedTotal = convertCurrencyStrict(
             totalDue,
-            companyCurrency,
+            orderCurrency,
             exchangeCurrency,
             this.pos.models
         );
+        if (convertedTotal === null) {
+            // No exchange rate available: hide the amount instead of showing
+            // the unconverted number with the foreign currency symbol.
+            return null;
+        }
         const formattedTotal = convertedTotal.toFixed(2);
         const currencySymbol = exchangeCurrency.symbol || exchangeCurrency.name || "";
         return `${currencySymbol}${formattedTotal}`;
@@ -195,12 +200,12 @@ patch(PaymentScreen.prototype, {
 
     shouldShowTotalDueConversion() {
         const exchangeCurrency = this.exchangeCurrency;
-        const companyCurrency = this.pos.company.currency_id;
+        const orderCurrency = this.currentOrder.currency || this.pos.company.currency_id;
         const totalDue = this.currentOrder.totalDue;
         return (
             exchangeCurrency &&
-            companyCurrency &&
-            exchangeCurrency.id !== companyCurrency.id &&
+            orderCurrency &&
+            exchangeCurrency.id !== orderCurrency.id &&
             totalDue > 0
         );
     },

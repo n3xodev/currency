@@ -12,6 +12,7 @@ import { OrderDisplay } from "@point_of_sale/app/components/order_display/order_
 import { patch } from "@web/core/utils/patch";
 import { useState, onMounted, onWillUnmount } from "@odoo/owl";
 import { formatMonetary } from "@web/views/fields/formatters";
+import { canConvertCurrency } from "@currency_pos/app/utils/payment_currency_utils";
 
 patch(OrderDisplay.prototype, {
     setup() {
@@ -69,6 +70,9 @@ patch(OrderDisplay.prototype, {
             return null;
         }
 
+        if (!canConvertCurrency(companyCurrency, exchangeCurrency, this.pos.models)) {
+            return null;
+        }
         const products = this.pos.models["product.product"]?.readAll() || [];
         const sampleProduct = products.length > 0 ? products[0] : null;
         if (!sampleProduct?.convertCurrency) {

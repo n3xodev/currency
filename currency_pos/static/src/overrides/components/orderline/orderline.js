@@ -6,6 +6,7 @@ import {
     formatAmountInCurrency,
     getReceiptCurrency,
 } from "@currency_pos/app/utils/receipt_currency_utils";
+import { canConvertCurrency } from "@currency_pos/app/utils/payment_currency_utils";
 
 /**
  * Currency conversion functionality for order lines
@@ -78,6 +79,9 @@ patch(Orderline.prototype, {
         const companyCurrency = this.pos.company.currency_id;
         if (!companyCurrency || exchangeCurrency.id === companyCurrency.id) {
             return null; // No conversion needed
+        }
+        if (!canConvertCurrency(companyCurrency, exchangeCurrency, this.pos.models)) {
+            return null; // No exchange rate available: do not show a wrong amount
         }
 
         // Parse the price to get numeric value
@@ -153,6 +157,9 @@ patch(Orderline.prototype, {
         const companyCurrency = this.pos.company.currency_id;
         if (!companyCurrency || exchangeCurrency.id === companyCurrency.id) {
             return null; // No conversion needed
+        }
+        if (!canConvertCurrency(companyCurrency, exchangeCurrency, this.pos.models)) {
+            return null; // No exchange rate available: do not show a wrong amount
         }
 
         // Parse the unit price to get numeric value (same logic as total price)
