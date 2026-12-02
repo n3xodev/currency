@@ -1,8 +1,13 @@
-from odoo import api, models
+from odoo import api, fields, models
 
 
 class ResConfigSettings(models.TransientModel):
     _inherit = "res.config.settings"
+
+    pos_receipt_currency_id = fields.Many2one(
+        related="pos_config_id.receipt_currency_id",
+        readonly=False,
+    )
 
     @api.depends("pos_use_pricelist", "pos_config_id", "pos_journal_id")
     def _compute_pos_pricelist_id(self):

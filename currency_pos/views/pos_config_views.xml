@@ -9,6 +9,22 @@
                 <setting string="Multi-Currency Payments" help="Allow payment methods in a currency different from the POS currency.">
                     <field name="allow_multi_currency_payment"/>
                 </setting>
+                <setting string="Receipt &amp; Bill Currency" help="Display all amounts on bills and receipts only in this currency.">
+                    <field name="receipt_currency_id"/>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="res_config_settings_view_form_currency_pos" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.currency.pos</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="point_of_sale.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@id='pos_bills_and_receipts_section']" position="inside">
+                <setting id="pos_receipt_currency_setting" string="Receipt &amp; Bill Currency" help="Display all amounts on bills and receipts only in this currency.">
+                    <field name="pos_receipt_currency_id"/>
+                </setting>
             </xpath>
         </field>
     </record>

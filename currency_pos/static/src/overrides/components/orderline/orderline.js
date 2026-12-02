@@ -1,7 +1,11 @@
 import { Orderline } from "@point_of_sale/app/components/orderline/orderline";
 import { patch } from "@web/core/utils/patch";
 import { usePos } from "@point_of_sale/app/hooks/pos_hook";
-import { formatCurrency } from "@web/core/currency";
+import {
+    convertAmountToReceiptCurrency,
+    formatAmountInCurrency,
+    getReceiptCurrency,
+} from "@currency_pos/app/utils/receipt_currency_utils";
 
 /**
  * Currency conversion functionality for order lines
@@ -12,6 +16,44 @@ patch(Orderline.prototype, {
     setup() {
         super.setup();
         this.pos = usePos();
+    },
+
+    getReceiptCurrency() {
+        if (this.props.mode !== "receipt") {
+            return null;
+        }
+        return getReceiptCurrency(this.line?.order_id);
+    },
+
+    get lineScreenValues() {
+        const vals = super.lineScreenValues;
+        const receiptCurrency = this.getReceiptCurrency();
+        if (!receiptCurrency || !this.line?.order_id) {
+            return vals;
+        }
+        const line = this.line;
+        const order = line.order_id;
+        const nextVals = { ...vals };
+        if (vals.price && !line.combo_parent_id && line.getDiscount?.() !== 100) {
+            nextVals.price = formatAmountInCurrency(
+                convertAmountToReceiptCurrency(line.displayPrice, order, receiptCurrency),
+                receiptCurrency
+            );
+        }
+        if (vals.displayPriceUnit) {
+            const unitStr = formatAmountInCurrency(
+                convertAmountToReceiptCurrency(line.displayPriceUnit, order, receiptCurrency),
+                receiptCurrency
+            );
+            nextVals.displayPriceUnit = `${unitStr} / ${line.product_id?.uom_id?.name || ""}`;
+        }
+        if (vals.noDiscountPrice) {
+            nextVals.noDiscountPrice = formatAmountInCurrency(
+                convertAmountToReceiptCurrency(line.displayPriceNoDiscount, order, receiptCurrency),
+                receiptCurrency
+            );
+        }
+        return nextVals;
     },
 
     /**
@@ -164,6 +206,9 @@ patch(Orderline.prototype, {
      * Check if conversion should be shown
      */
     shouldShowConversion() {
+        if (this.getReceiptCurrency()) {
+            return false;
+        }
         const exchangeCurrency = this.pos.getExchangeCurrencyForDisplay();
         const companyCurrency = this.pos.company.currency_id;
         return exchangeCurrency && companyCurrency && exchangeCurrency.id !== companyCurrency.id;

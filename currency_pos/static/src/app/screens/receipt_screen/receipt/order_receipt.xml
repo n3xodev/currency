@@ -8,6 +8,15 @@
          method reading directly off the live pos.order/pos.payment records
          (see point_of_sale.OrderReceipt's own paymentlines block). -->
     <t t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('pos-receipt-taxes')]//span[@t-out='formatCurrency(order.priceExcl)']" position="replace">
+            <span t-out="formatReceiptSubtotal()" class="ms-auto font-monospace"/>
+        </xpath>
+        <xpath expr="//div[hasclass('receipt-total')]//span[@t-out='order.currencyDisplayPriceIncl']" position="replace">
+            <span t-out="formatReceiptTotal()" class="pos-receipt-right-align font-monospace"/>
+        </xpath>
+        <xpath expr="//div[hasclass('receipt-to-pay')]//span[@t-out='formatCurrency(order.roundedPriceIncl)']" position="replace">
+            <span t-out="formatReceiptToPay()" class="pos-receipt-right-align font-monospace"/>
+        </xpath>
         <xpath expr="//div[hasclass('paymentlines')]" position="replace">
             <div
                 class="paymentlines text-start pt-1 d-flex justify-content-between"
@@ -17,7 +26,10 @@
             >
                 <t t-esc="line.payment_method_id.name" />
                 <span class="pos-receipt-right-align font-monospace text-end">
-                    <t t-if="line.isForeignCurrencyPayment()">
+                    <t t-if="hasReceiptCurrency">
+                        <t t-esc="formatReceiptPaymentAmount(line)" />
+                    </t>
+                    <t t-elif="line.isForeignCurrencyPayment()">
                         <div>
                             <t t-esc="formatReceiptPaymentForeignAmount(line)" />
                         </div>
@@ -30,6 +42,9 @@
                     </t>
                 </span>
             </div>
+        </xpath>
+        <xpath expr="//div[hasclass('receipt-change')]//span[@t-out='formatCurrency(order.change)']" position="replace">
+            <span t-out="formatReceiptChange()" class="pos-receipt-right-align font-monospace"/>
         </xpath>
     </t>
 </templates>

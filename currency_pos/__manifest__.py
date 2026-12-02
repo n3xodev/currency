@@ -27,6 +27,7 @@
         "point_of_sale._assets_pos": [
             "currency_pos/static/src/utils/currency_utils.js",
             "currency_pos/static/src/app/utils/payment_currency_utils.js",
+            "currency_pos/static/src/app/utils/receipt_currency_utils.js",
             "currency_pos/static/src/app/utils/opening_cash_utils.js",
             "currency_pos/static/src/app/generic_components/currency_rates_widget/currency_rates_widget.xml",
             "currency_pos/static/src/app/generic_components/currency_rates_widget/currency_rates_widget.js",
@@ -70,6 +71,7 @@
         ],
         "web.assets_unit_tests": [
             "currency_pos/static/src/app/utils/payment_currency_utils.js",
+            "currency_pos/static/src/app/utils/receipt_currency_utils.js",
             "currency_pos/static/src/app/utils/opening_cash_utils.js",
             "currency_pos/static/tests/unit/**/*",
         ],

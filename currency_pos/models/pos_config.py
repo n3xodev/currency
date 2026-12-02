@@ -10,14 +10,20 @@ class PosConfig(models.Model):
         default=False,
         help="Allow payment methods whose journal currency differs from the POS currency.",
     )
+    receipt_currency_id = fields.Many2one(
+        "res.currency",
+        string="Receipt & Bill Currency",
+        help="If set, POS bills and receipts display all amounts only in this currency.",
+    )
 
     @api.model
     def _load_pos_data_fields(self, config_id):
         fields_list = super()._load_pos_data_fields(config_id)
         if not fields_list:
             return fields_list
-        if "allow_multi_currency_payment" not in fields_list:
-            fields_list.append("allow_multi_currency_payment")
+        for field_name in ("allow_multi_currency_payment", "receipt_currency_id"):
+            if field_name not in fields_list:
+                fields_list.append(field_name)
         return fields_list
 
     @api.constrains(
