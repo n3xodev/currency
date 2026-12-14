@@ -58,9 +58,13 @@ class TestPosProductCurrencyPrices(TransactionCase):
             self.pos_config.id,
         )
         self.assertIn(self.product.id, prices)
-        # Company/POS currency rate: 1 company = 2 EUR => 10 EUR -> 5 company
+        # Company/POS currency rate: 1 company = 2 EUR => 10 EUR -> 5 company.
+        # Cost (standard_price) stays in company currency (cost_currency_id),
+        # so when POS currency == company currency it is not converted from EUR.
+        self.assertEqual(self.product.currency_id, self.eur_currency)
+        self.assertEqual(self.product.cost_currency_id, self.company_currency)
         self.assertAlmostEqual(prices[self.product.id]["lst_price"], 5.0)
-        self.assertAlmostEqual(prices[self.product.id]["standard_price"], 4.0)
+        self.assertAlmostEqual(prices[self.product.id]["standard_price"], 8.0)
         self.assertAlmostEqual(prices[self.product.id]["currency_pos_lst_price"], 10.0)
         self.assertAlmostEqual(
             prices[self.product.id]["currency_pos_standard_price"], 8.0
