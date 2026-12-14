@@ -1,6 +1,6 @@
 # Decisiones — Moneda alterna histórica (Odoo 20)
 
-Registro canónico y único de decisiones y desviaciones del diseño ([DESIGN.md](DESIGN.md)). Toda sesión de Antigravity CLI lo lee antes de empezar. Las decisiones se actualizan en este archivo; cuando una cambia el alcance de otra se marca con "Sustituida/Precisada por Dn"; el historial queda en git.
+Registro canónico y único de decisiones y desviaciones del diseño ([DESIGN.md](DESIGN.md)). Toda sesión de desarrollo o revisión lo lee antes de empezar. Las decisiones se actualizan en este archivo; cuando una cambia el alcance de otra se marca con "Sustituida/Precisada por Dn"; el historial queda en git.
 
 ## Decisiones
 
