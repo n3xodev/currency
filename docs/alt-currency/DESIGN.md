@@ -10,7 +10,7 @@
   - `addons/third-party-addons` (`branch = 20.0` en `.gitmodules`, HEAD `c5b66d9`)
   - `addons/portal-seller` (sin `branch` en `.gitmodules`, checkout local `feat/portal-seller-client-fixes`, HEAD `232b0fd`)
   - `import-addons` (sin `branch` en `.gitmodules`, checkout local `main`, HEAD `63c3ce6`)
-- **Alcance de verificación de Odoo 20 core:** El repositorio de Odoo 20 core no está montado en este workspace. En §10.3 se separan explícitamente los símbolos **verificados en HEAD de los submódulos de `syac`** de los símbolos internos de **Odoo 20 core** cuya firma exacta debe confirmarse en el repo Odoo 20 al abrir la sesión de implementación de F1/F2/F3a.
+- **Alcance de verificación de Odoo 20 core:** Los símbolos internos de **Odoo 20 core** usados en F1 (y las firmas base de conciliación de F2) han sido verificados contra HEAD `7d8d985d0` (rama `20.0`) y quedan tabulados en §10.3 junto a los símbolos aún pendientes de F2 (`account.change.lock.date`) y F3a/F3b (`stock_account`). La especificación detallada de Fase F1 vive en [F1_DESIGN.md](F1_DESIGN.md).
 
 ---
 
@@ -87,29 +87,30 @@ Tabla única de esquema: **todo campo usado en §§5–12 aparece listado aquí 
 
 | Modelo | Campo | Tipo | Almacenado (`store`) | Módulo dueño | Regla y uso |
 |---|---|---|---|---|---|
-| `res.company` | `alt_currency_id` | `Many2one('res.currency')` | Sí (`store=True`) | `currency_alt_account` | Activa el cálculo alterno; restricción `!= currency_id`. Bloqueado contra cambio si existen apuntes publicados con `balance_alt != 0` (D29). |
-| `res.company` | `alt_fx_journal_id` | `Many2one('account.journal')` | Sí (`store=True`) | `currency_alt_account` | Diario misceláneo no fiscal dedicado para asientos `alt_only`. `@api.constrains`: `type == 'general'` y `!= currency_exchange_journal_id`; `_post()` rechaza cualquier asiento en este diario que tenga alguna línea con `balance != 0` (D23). |
+| `res.company` | `alt_currency_id` | `Many2one('res.currency')` | Sí (`store=True`) | `currency_alt_account` | Activa el cálculo alterno por compañía (independiente en sucursales; las tasas resuelven contra `company.root_id`); restricción `!= currency_id`. Bloqueado contra cambio o borrado si existen apuntes publicados con `balance_alt != 0` (D29). |
+| `res.company` | `alt_fx_journal_id` | `Many2one('account.journal')` | Sí (`store=True`) | `currency_alt_account` | Diario misceláneo no fiscal dedicado para asientos `alt_only`. `@api.constrains`: `company_id == company`, `type == 'general'`, `!= currency_exchange_journal_id`, cero apuntes publicados con `balance != 0` y cero líneas con `alt_manual = True` en ese diario (más bloqueo de cambio de `type`/`company_id` en `account.journal`); al publicar se rechaza cualquier asiento en este diario que tenga alguna línea con `balance != 0` (D23). |
 | `res.config.settings` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`, `readonly=False`) | No (`TransientModel`) | `currency_alt_account` | Expuesto en Ajustes de Contabilidad (F1, F6). |
 | `res.config.settings` | `alt_fx_journal_id` | `Many2one` (`related='company_id.alt_fx_journal_id'`, `readonly=False`) | No (`TransientModel`) | `currency_alt_account` | Expuesto en Ajustes de Contabilidad (F1, F6). |
-| `account.move` | `alt_rate` | `Float(digits=(16, 8))` | Sí (`store=True`) | `currency_alt_account` | Moneda compañía por 1 unidad alterna (`1 / rate`). Se fija al publicar (§6.1) y se recalcula tras `button_draft` + republicar (respetando `alt_manual` y `alt_rate_origin_move_id`). Si `company.alt_currency_id` está configurado y no existe tasa en `res.currency.rate` para `(alt_currency_id, company.root_id o False)`, lanza `UserError` (D29). |
-| `account.move` | `alt_rate_origin_move_id` | `Many2one('account.move', ondelete='set null')` | Sí (`store=True`) | `currency_alt_account` | Persiste el asiento origen cuando se recibe `alt_rate_from_move_id` en contexto (p.ej. retenciones D10), garantizando que `button_draft` + republicar conserve la tasa histórica de la factura retenida (D29). |
-| `account.move` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`store=False`) | `currency_alt_account` | `currency_field` para widgets monetarios en el asiento. |
-| `account.move` | `alt_open_diff_count` | `Integer` (computado) | No (`store=False`) | `currency_alt_account` | Conteo de `account.partial.reconcile` en estado `open` vinculados a las líneas CxC/CxP de facturas/notas (`move_type` de factura); controla visibilidad del banner D22 (§7.2). |
-| `account.move` | `alt_open_diff_amount` | `Monetary(currency_field='alt_currency_id')` (computado) | No (`store=False`) | `currency_alt_account` | Suma de `alt_diff` de los parciales `open` de la factura; alimenta el banner D22 (§7.2, reemplaza `alt_residual` según D29). |
+| `account.move` | `alt_rate` | `Float(digits=(16, 8), readonly=True, copy=False, tracking=True)` | Sí (`store=True`) | `currency_alt_account` | Moneda compañía por 1 unidad alterna (`comp_raw / alt_raw`). Se fija al publicar (§6.1) y se recalcula tras `button_draft` + republicar (respetando `alt_manual` y `alt_rate_origin_move_id`). Si `company.alt_currency_id` está configurado y no existe tasa en `res.currency.rate` para `(alt_currency_id, company.root_id o False)`, lanza `UserError` (D29). |
+| `account.move` | `alt_rate_origin_move_id` | `Many2one('account.move', ondelete='set null', readonly=True, copy=False, index='btree_not_null')` | Sí (`store=True`) | `currency_alt_account` | Persiste el asiento origen cuando se recibe `alt_rate_from_move_id` en contexto (p.ej. retenciones D10), garantizando que `button_draft` + republicar conserve la tasa histórica de la factura retenida (D29). |
+| `account.move` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`store=False`) | `currency_alt_account` | `currency_field` para widgets monetarios y visibilidad condicional en vistas del asiento. |
+| `account.move` | `alt_open_diff_count` | `Integer` (computado) | No (`store=False`) | `currency_alt_account` *(F2)* | Conteo de `account.partial.reconcile` en estado `open` vinculados a las líneas CxC/CxP de facturas/notas (`move_type` de factura); controla visibilidad del banner D22 (§7.2). |
+| `account.move` | `alt_open_diff_amount` | `Monetary(currency_field='alt_currency_id')` (computado) | No (`store=False`) | `currency_alt_account` *(F2)* | Suma de `alt_diff` de los parciales `open` de la factura; alimenta el banner D22 (§7.2, reemplaza `alt_residual` según D29). |
+| `account.move.line` | `display_type` (extensión) | `Selection` (`selection_add=[('alt_rounding', ...)]`, `ondelete={'alt_rounding': 'set rounding'}`) | Sí (campo nativo existente) | `currency_alt_account` | Valor dedicado para líneas fallback `alt_only` de redondeo al publicar (D27), evitando contaminar `invoice_line_ids` (PDF/EDI/SENIAT) y evitando interferencia con `_recompute_cash_rounding_lines` y `_sync_tax_lines`. |
 | `account.move.line` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`store=False`) | `currency_alt_account` | `currency_field` para `balance_alt`, `debit_alt` y `credit_alt`. |
-| `account.move.line` | `balance_alt` | `Monetary(currency_field='alt_currency_id')` | Sí (`store=True`) | `currency_alt_account` | Monto histórico alterno calculado por §6.2. Índice parcial cubriente `(company_id, date, account_id) INCLUDE (balance_alt, debit_alt, credit_alt) WHERE parent_state = 'posted'` condicional al benchmark del Escenario 21 (§11). |
-| `account.move.line` | `debit_alt` | `Monetary(currency_field='alt_currency_id')` | Sí (`store=True`) | `currency_alt_account` | Derivado de `balance_alt` + `is_storno` replicando `_compute_debit_credit`. |
-| `account.move.line` | `credit_alt` | `Monetary(currency_field='alt_currency_id')` | Sí (`store=True`) | `currency_alt_account` | Derivado de `balance_alt` + `is_storno` replicando `_compute_debit_credit`. |
-| `account.move.line` | `alt_source` | `Selection` | Sí (`store=True`) | `currency_alt_account` | Valores: `manual`, `alt_only`, `stock`, `reversal`, `fx`, `amount_currency`, `converted` (`residual` eliminado por D27). |
-| `account.move.line` | `alt_manual` | `Boolean` (`groups='account.group_account_manager'`) | Sí (`store=True`) | `currency_alt_account` | Editable solo en borrador en asientos manuales (`move_type == 'entry'`); editar `balance_alt` en ese contexto lo marca `True` y §6.2 lo respeta (D29). |
-| `account.move.line` | `alt_origin_line_id` | `Many2one('account.move.line', ondelete='set null')` | Sí (`store=True`) | `currency_alt_account` | Poblado al generar reversos (`_reverse_moves`) para emparejamiento 1-a-1 determinista de `alt_source = reversal` cuando el monto coincide con `-origin.balance` (D27). |
-| `account.partial.reconcile` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`store=False`) | `currency_alt_account` | `currency_field` para `alt_diff`. |
-| `account.partial.reconcile` | `alt_diff` | `Monetary(currency_field='alt_currency_id')` | Sí (`store=True`) | `currency_alt_account` | Diferencia alterna matched de la parcial (§7.2). Índice parcial `(company_id, max_date) WHERE exchange_move_id IS NULL AND alt_diff != 0` para consultas D31 (`account.change.lock.date` y reportes temporales). |
-| `account.partial.reconcile` | `alt_diff_state` | `Selection` | Sí (`store=True`) | `currency_alt_account` | Valores en v1: `none` (`alt_currency.is_zero(alt_diff)` o absorbida en `exchange_move_id`), `open` (sin regularizar), `left` (usuario decidió dejarla así), `fx_entry` (usuario creó `alt_move_id`). *(Un futuro puente de ND en `l10n_ve` añadirá `'debit_note'` vía `selection_add`, D22).* |
-| `account.partial.reconcile` | `alt_move_id` | `Many2one('account.move', ondelete='set null')` | Sí (`store=True`) | `currency_alt_account` | Asiento solo alterno (`alt_only`) creado manualmente por el usuario; se revierte antes de `super().unlink()` al desconciliar (D23). |
-| `account.change.lock.date` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`TransientModel`) | `currency_alt_account` | `currency_field` para el aviso no bloqueante de cierre de período (D31). |
-| `account.change.lock.date` | `alt_open_diff_count` | `Integer` (computado vía SQL `COUNT(*)`) | No (`TransientModel`) | `currency_alt_account` | Cantidad de parciales `open` con `max_date <= fecha_bloqueo` (`fiscalyear_lock_date` / `hard_lock_date`); controla el aviso no bloqueante y el botón de ventana filtrada (§7.2, D31). |
-| `account.change.lock.date` | `alt_open_diff_amount` | `Monetary(currency_field='alt_currency_id')` (computado vía SQL `SUM(alt_diff)`) | No (`TransientModel`) | `currency_alt_account` | Monto neto alterno de parciales `open` del período a cerrar (§7.2, D31). |
+| `account.move.line` | `balance_alt` | `Monetary(currency_field='alt_currency_id', default=0.0, copy=False)` | Sí (`store=True`) | `currency_alt_account` | Monto histórico alterno calculado por §6.2. Índice parcial `(company_id) WHERE parent_state = 'posted' AND balance_alt != 0` en F1 para bloqueo O(1) de `alt_currency_id`; índice cubriente `(company_id, date, account_id) INCLUDE (balance_alt, debit_alt, credit_alt) WHERE parent_state = 'posted'` condicional al benchmark del Escenario 21 (§11). |
+| `account.move.line` | `debit_alt` | `Monetary(currency_field='alt_currency_id', readonly=True, default=0.0, copy=False)` | Sí (`store=True`) | `currency_alt_account` | Derivado de `balance_alt` + `is_storno` replicando `_compute_debit_credit`. |
+| `account.move.line` | `credit_alt` | `Monetary(currency_field='alt_currency_id', readonly=True, default=0.0, copy=False)` | Sí (`store=True`) | `currency_alt_account` | Derivado de `balance_alt` + `is_storno` replicando `_compute_debit_credit`. |
+| `account.move.line` | `alt_source` | `Selection` (`readonly=True, copy=False`) | Sí (`store=True`) | `currency_alt_account` | Valores: `manual`, `alt_only`, `stock`, `reversal`, `fx`, `amount_currency`, `converted` (`residual` eliminado por D27). |
+| `account.move.line` | `alt_manual` | `Boolean` (`groups='account.group_account_manager', default=False, copy=False`) | Sí (`store=True`) | `currency_alt_account` | Editable solo en borrador en asientos manuales (`move_type == 'entry'`, fuera de `alt_fx_journal_id`); editar `balance_alt` en ese contexto lo marca `True` (validado server-side) y §6.2 lo respeta (D29). |
+| `account.move.line` | `alt_origin_line_id` | `Many2one('account.move.line', ondelete='set null', readonly=True, copy=False, index='btree_not_null')` | Sí (`store=True`) | `currency_alt_account` | Poblado al generar reversos (`_reverse_moves` + re-vinculación de líneas dinámicas) para emparejamiento 1-a-1 determinista de `alt_source = reversal` cuando el monto coincide con `-origin.balance` (D27). |
+| `account.partial.reconcile` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`store=False`) | `currency_alt_account` *(F2)* | `currency_field` para `alt_diff`. |
+| `account.partial.reconcile` | `alt_diff` | `Monetary(currency_field='alt_currency_id')` | Sí (`store=True`) | `currency_alt_account` *(F2)* | Diferencia alterna matched de la parcial (§7.2). Índice parcial `(company_id, max_date) WHERE exchange_move_id IS NULL AND alt_diff != 0` para consultas D31 (`account.change.lock.date` y reportes temporales). |
+| `account.partial.reconcile` | `alt_diff_state` | `Selection` | Sí (`store=True`) | `currency_alt_account` *(F2)* | Valores en v1: `none` (`alt_currency.is_zero(alt_diff)` o absorbida en `exchange_move_id`), `open` (sin regularizar), `left` (usuario decidió dejarla así), `fx_entry` (usuario creó `alt_move_id`). *(Un futuro puente de ND en `l10n_ve` añadirá `'debit_note'` vía `selection_add`, D22).* |
+| `account.partial.reconcile` | `alt_move_id` | `Many2one('account.move', ondelete='set null')` | Sí (`store=True`) | `currency_alt_account` *(F2)* | Asiento solo alterno (`alt_only`) creado manualmente por el usuario; se revierte antes de `super().unlink()` al desconciliar (D23). |
+| `account.change.lock.date` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`TransientModel`) | `currency_alt_account` *(F2)* | `currency_field` para el aviso no bloqueante de cierre de período (D31). |
+| `account.change.lock.date` | `alt_open_diff_count` | `Integer` (computado vía SQL `COUNT(*)`) | No (`TransientModel`) | `currency_alt_account` *(F2)* | Cantidad de parciales `open` con `max_date <= fecha_bloqueo` (`fiscalyear_lock_date` / `hard_lock_date`); controla el aviso no bloqueante y el botón de ventana filtrada (§7.2, D31). |
+| `account.change.lock.date` | `alt_open_diff_amount` | `Monetary(currency_field='alt_currency_id')` (computado vía SQL `SUM(alt_diff)`) | No (`TransientModel`) | `currency_alt_account` *(F2)* | Monto neto alterno de parciales `open` del período a cerrar (§7.2, D31). |
 | `stock.move` | `alt_currency_id` | `Many2one` (`related='company_id.alt_currency_id'`) | No (`store=False`) | `currency_alt_stock` | `currency_field` para `value_alt` y `remaining_value_alt`. |
 | `stock.move` | `value_alt` | `Monetary(currency_field='alt_currency_id')` | Sí (`store=True`) | `currency_alt_stock` | Valor histórico alterno paralelo a `value` (mismo signo: positivo en entradas, negativo en salidas, §5). |
 | `stock.move` | `remaining_value_alt` | `Monetary(currency_field='alt_currency_id')` | Sí (`store=True`) | `currency_alt_stock` | Valor alterno remanente por movimiento entrante: actualizado en `_set_value` / `_get_fifo_value_alt` (FIFO: ratio × `value_alt`, absorbiendo residuo al llegar `remaining_qty == 0`; consumido por `total_value_alt` en FIFO, §5). |
@@ -131,8 +132,11 @@ Tabla única de esquema: **todo campo usado en §§5–12 aparece listado aquí 
 
 | Clave de `env.context` | Tipo | Consumidor | Emisores | Uso |
 |---|---|---|---|---|
-| `alt_rate_from_move_id` | `int` (ID de `account.move`) | `currency_alt_account` (`_compute_alt_rate` y `create()`/`_post()` para poblar `alt_rate_origin_move_id`, §6.1) | `l10n_ve_withholding` (`account_retention.py:962`, D10) | Fuerza a heredar `alt_rate` del asiento indicado sin requerir dependencia dura hacia `currency_alt_account`. Al persistirse en `alt_rate_origin_move_id`, sobrevive a `button_draft` + republicar (D29). |
-| `alt_creating_exchange_move` | `bool` | `currency_alt_account` (§6.2 `_is_alt_fx_line()`) | `currency_alt_account` (override de `_create_exchange_difference_moves`, §7.2) | Marca los asientos de diferencial core durante su `_post()` para que §6.2 los inicialice con `alt_source = 'fx', balance_alt = 0.0` antes de que se escriba `partial.exchange_move_id`. |
+| `alt_rate_from_move_id` | `int` (ID de `account.move`) | `currency_alt_account` (`_compute_alt_rate` y `create()`/`_post()` para poblar `alt_rate_origin_move_id`, §6.1) | `l10n_ve_withholding` (`account_retention.py:962`, D10) | Fuerza a heredar `alt_rate` del asiento indicado sin requerir dependencia dura hacia `currency_alt_account`. Aplica solo a asientos `move_type == 'entry'` (pagos/retenciones); debe ser un `int` válido de la misma `company_id` (lanza `ValidationError` si no existe o es de otra compañía); se limpia antes de llamadas en cascada y se persiste en `alt_rate_origin_move_id` para sobrevivir a `button_draft` + republicar (D29). |
+| `alt_creating_exchange_move` | token `object()` *(vía `_with_alt_exchange_move_context(records)`)* | `currency_alt_account` (§6.2) | `currency_alt_account` (F2, override de `_create_exchange_difference_moves`, §7.2) | Marca los asientos de diferencial core (`move_type == 'entry'`, sin `tax_cash_basis_origin_move_id` ni `reversed_entry_id`) durante su `_post()` mediante token sentinel `object()` infalsificable por RPC (patrón `BYPASS_LOCK_CHECK` de Odoo 20 core) para que §6.2 los inicialice con `alt_source = 'fx', balance_alt = 0.0` antes de escribir `partial.exchange_move_id`. En F1 standalone ningún emisor lo activa y el diferencial core cae en `converted`. |
+| `alt_internal_write` | token `object()` *(vía `_write_alt_amounts()` / `_create_alt_only_move()`)* | `currency_alt_account` (`account.move.line.{create,write}`, `account.move.{create,write}` campos `alt_*`, `account.move._check_balanced`) | `currency_alt_account` (`_write_alt_amounts`, `_create_alt_only_move`), F2 (`set_fx_move_alt_balance`, `action_create_alt_fx_entry`), F3a (`_update_accounting_entries`, revaluación `alt_only`) | Token sentinel `object()` infalsificable por RPC que autoriza escrituras/creaciones internas del sistema sobre campos `alt_*` (incluidos asientos `alt_only` en `alt_fx_journal_id` y actualizaciones en asientos publicados) sin deshabilitar la transición `draft → posted` (§6.4). |
+| `alt_reversing_moves` | token `object()` *(interno)* | `currency_alt_account` (`account.move.line.copy_data`, `_prepare_external_alt_vals`) | `currency_alt_account` (`account.move._reverse_moves`) | Token sentinel `object()` infalsificable por RPC que activa la vinculación 1-a-1 de `alt_origin_line_id` (y la creación interna de líneas negadas `alt_source='alt_only'` en reversos de `alt_fx_journal_id`) únicamente durante `_reverse_moves()`; se limpia al publicar. |
+| `alt_skip_check_balanced_recompute` | token `object()` *(interno)* | `currency_alt_account` (`account.move._check_balanced`) | `currency_alt_account` (`account.move._create_cogs_lines`) | Token sentinel `object()` infalsificable por RPC que evita que `_check_balanced()` intercepte la creación interna de líneas COGS sobre un asiento recién publicado antes de que `_create_cogs_lines()` calcule sus pares alternos. |
 
 ### 4.3 Campos descartados/retirados (explícitamente excluidos del esquema — D29, D30)
 
@@ -229,9 +233,9 @@ def _compute_alt_rate(move):
     company = move.company_id
     if not company.alt_currency_id:
         return 0.0  # No-op estricto cuando la compañía no tiene moneda alterna (D29)
-    origin_id = move.env.context.get("alt_rate_from_move_id") or move.alt_rate_origin_move_id.id
-    if origin_id:
-        origin = move.browse(origin_id)
+    # _resolve_alt_rate_origin() valida move_type == 'entry', mismo company_id y origen distinto de self (§4.2)
+    origin = move._resolve_alt_rate_origin()
+    if origin:
         return origin.alt_rate or move._get_company_per_alt_rate(_alt_rate_date(origin))  # D29
     if move.reversed_entry_id:
         origin = move.reversed_entry_id
@@ -246,77 +250,134 @@ def _compute_alt_rate(move):
 
 ### 6.2 Algoritmo determinista por asiento (D27)
 
-Se ejecuta a **nivel de asiento** al publicar (`_post()`) y al cerrar transacciones con cambios en líneas publicadas (vía `_check_alt_balanced()` en `cr.precommit`, nunca por `write()` individual), únicamente cuando `move.company_id.alt_currency_id` está configurado:
+*(Pseudocódigo conductual; los símbolos de extensión soportados para F2 y F3a se fijan en la tabla de contratos de §6.4).*
+
+Se ejecuta a **nivel de asiento** en la transición `draft → posted` (antes de `_hash_moves()` y `_reconcile_plan()`), en `_create_cogs_lines()`, sincrónicamente al salir de `_check_balanced()` cuando un asiento ya publicado muta sus líneas (p.ej. extracto OCA `edit`), y se valida al cierre en `_post()` y `cr.precommit` (nunca por `write()` individual), únicamente cuando `move.company_id.alt_currency_id` está configurado:
 
 ```python
-# Limpieza en _post() antes de recalcular (evita acumulación tras button_draft + republicar):
+# Limpieza antes de recalcular (en publicación o en ediciones no hasheadas vía _check_balanced):
 # En asientos fuera de company.alt_fx_journal_id, eliminar líneas fallback previas
-# (balance == 0 y alt_source == 'alt_only').
+# (display_type == 'alt_rounding', balance == 0 y alt_source == 'alt_only').
+# Líneas no contables (display_type in ('line_section', 'line_subsection', 'line_note')):
+# balance_alt = debit_alt = credit_alt = 0.0, alt_source = False (excluidas del algoritmo).
 
-# Orden único de precedencia (D27):
-for line in move.line_ids:
-    if line.alt_manual:
+stock_amounts = accountable_lines._compute_lines_alt_amounts()  # por defecto delega a _compute_line_alt_amount()
+
+# Orden único de precedencia sobre líneas contables (D27):
+for line in accountable_lines:
+    if line.sudo().alt_manual:
         src = "manual"                                   # respeta balance_alt digitado
-    elif line.alt_source == "alt_only":
-        src = "alt_only"                                 # respeta balance_alt (±S) en diario alt_fx_journal_id
-    elif (stock_alt := line._compute_line_alt_amount()) is not None:
-        alt = stock_alt; src = "stock"                   # hook implementado por currency_alt_stock
+    elif line.alt_source == "alt_only" and move.journal_id == company.alt_fx_journal_id:
+        src = "alt_only"                                 # respeta balance_alt solo en diario alt_fx_journal_id
+    elif (stock_alt := stock_amounts.get(line.id)) is not None:
+        alt = alt_currency.round(stock_alt); src = "stock"  # hook implementado por currency_alt_stock
     elif (
         move.reversed_entry_id
         and line.alt_origin_line_id
+        and line.alt_origin_line_id.alt_source           # protege reversos de asientos previos a activar alt_currency_id
         and company_currency.is_zero(line.balance + line.alt_origin_line_id.balance)
         and (
-            line.currency_id != line.alt_origin_line_id.currency_id
-            or line.currency_id.is_zero(line.amount_currency + line.alt_origin_line_id.amount_currency)
+            (
+                line.currency_id == line.alt_origin_line_id.currency_id
+                and line.currency_id.is_zero(line.amount_currency + line.alt_origin_line_id.amount_currency)
+            )
+            or line.currency_id == company_currency      # NC fiscal en Bs sobre factura extranjera (l10n_ve_seniat)
         )
     ):
         alt = -line.alt_origin_line_id.balance_alt; src = "reversal"
-    elif move.env.context.get("alt_creating_exchange_move") or line._is_alt_fx_line():
+    elif (
+        (
+            move.env.context.get("alt_creating_exchange_move") is _ALT_CREATING_EXCHANGE_MOVE_TOKEN
+            and move.move_type == "entry"
+            and not move.tax_cash_basis_origin_move_id
+            and not move.reversed_entry_id
+        )
+        or line._is_alt_fx_line()
+    ):
         alt = 0.0; src = "fx"                            # siempre 0.0 inicial (exchange_move core o FX OCA)
     elif line.currency_id == alt_currency:
         alt = line.amount_currency; src = "amount_currency"
     else:
         alt = alt_currency.round(line.balance / move.alt_rate); src = "converted"
 
-delta = -sum(alt)
+delta = alt_currency.round(-sum(alt))
 if not alt_currency.is_zero(delta):
-    if any(l.alt_manual for l in move.line_ids):
+    if any(l.sudo().alt_manual for l in accountable_lines):
         raise ValidationError(...)                       # nunca parchear errores manuales en FX
-    if line_fx_en_mismo_asiento:                         # p.ej. línea FX de extracto OCA (sin tope rounding_cap)
-        line_fx_en_mismo_asiento.alt += delta
+    if fx_lines_en_mismo_asiento:                        # p.ej. línea FX de extracto OCA (sin tope rounding_cap)
+        target_fx = max(fx_lines_en_mismo_asiento, key=lambda l: (abs(l.balance), l.id))
+        target_fx.alt += delta
     else:
         converted_eligible = [
-            l for l in move.line_ids
+            l for l in accountable_lines
             if l.src == "converted" and not l.tax_line_id
         ]
         rounding_cap = max(2, len(converted_eligible)) * alt_currency.rounding
-        target = (
-            max_abs(converted_eligible, display_type="payment_term")
-            or max_abs(converted_eligible, automatic_balancing=True)
-            or max_abs(converted_eligible)
-        )
-        if target and abs(delta) <= rounding_cap and not flips_sign(target, delta):
+        # Filtrar por balance != 0 y no inversión de signo dentro de cada nivel (Tier 1 -> Tier 2 -> Tier 3)
+        # con desempate determinista (abs(line.balance), line.id):
+        target = select_eligible_rounding_target(
+            converted_eligible, delta, alt_currency, company_currency
+        )  # Tier 1: payment_term; Tier 2: _is_automatic_balancing_line(); Tier 3: resto converted_eligible
+        if target and abs(delta) <= rounding_cap:
             target.alt += delta                          # conserva alt_source = 'converted'
-        else:
-            # Solo durante _post() (nunca mutando asientos ya publicados en cr.precommit);
+        elif allow_rounding_line:
+            # Solo cuando el asiento es mutable (draft -> posted o no hasheado en _check_balanced;
+            # nunca en cr.precommit, en asientos con inalterable_hash ni en alt_fx_journal_id);
             # cuenta FX según signo: delta > 0 -> expense_currency_exchange_account_id,
             # delta < 0 -> income_currency_exchange_account_id
-            append_alt_only_rounding_line(move, delta)   # balance = 0, balance_alt = delta, alt_source = 'alt_only'
+            append_alt_rounding_line(move, delta)        # display_type='alt_rounding', balance=0, balance_alt=delta, alt_source='alt_only'
+        else:
+            raise ValidationError(...)
 ```
 
 **Invariantes verificados al publicar y en `cr.precommit`:**
-- Verificación Python+SQL (`_get_unbalanced_alt_moves`, mismo patrón que `_get_unbalanced_moves`): `ROUND(SUM(balance_alt), dp) = 0` por asiento publicado (incluso en importaciones con `check_move_validity=False`).
-- Signo: `sign(balance_alt) ∈ {0, sign(balance)}`, excepto líneas `fx`, `alt_only` y `manual`.
+- Verificación Python+SQL (`_get_unbalanced_alt_moves`, mismo patrón que `_get_unbalanced_moves`): `ROUND(SUM(balance_alt)::numeric, dp) = 0` por asiento publicado (incluso en importaciones con `check_move_validity=False`).
+- Signo (verificado en `_post()` y en `cr.precommit` por SQL): `sign(balance_alt) ∈ {0, sign(balance)}`, excepto líneas `fx`, `alt_only`, `manual`, `stock` (diferencias de precio estándar y ajustes tardíos de inventario en F3a, §5.4), líneas `amount_currency` con `balance == 0`, y líneas `reversal` cuyo `alt_origin_line_id` raíz (caminando reversos encadenados vía CTE recursivo acotado) pertenezca a esas categorías exentas; además se rechazan líneas contables con `alt_source IS NULL` en asientos publicados con `alt_rate != 0`.
 - Nunca se muta una línea `amount_currency`, `stock`, `tax_line_id` ni `alt_manual` para absorber redondeo.
-- Si se agrega una línea fallback `alt_only` de redondeo en `_post()`, `l10n_ve_diary_book_mixin` ignora líneas con `balance == 0` (además de excluir `alt_fx_journal_id`), manteniendo limpio el Libro Diario legal en Bs.
+- La línea fallback de redondeo usa `display_type = 'alt_rounding'` (con `ondelete={'alt_rounding': 'set rounding'}`, excluida de `invoice_line_ids`, PDFs, EDI, `_recompute_cash_rounding_lines` y `_sync_tax_lines`), y `l10n_ve_diary_book_mixin` ignora líneas con `balance == 0` (además de excluir `alt_fx_journal_id`), manteniendo limpio el Libro Diario legal en Bs.
 
 ### 6.3 Casos especiales verificados contra HEAD del codebase
 
-- **IGTF (`addons/l10n_ve/l10n_ve_igtf/models/account_move.py`)**: `_compute_needed_terms` (`L357-373`, aplica cuando `len(needed_terms) == 1`) ajusta solo `amount_currency` de la cuota, y `L504-508` convierte el IGTF a Bs con `_convert(move.date)`. En facturas en moneda alterna, todas las líneas salen de `amount_currency`; el test verifica `Σ amount_currency == 0` (y en un caso multi-cuota que difiera entra la línea explícita `alt_only` al publicar, sin violar Principio 6).
+- **IGTF (`addons/l10n_ve/l10n_ve_igtf/models/account_move.py`)**: `_compute_needed_terms` (`L357-373`, aplica cuando `len(needed_terms) == 1`) ajusta solo `amount_currency` de la cuota, y `L504-508` convierte el IGTF a Bs con `_convert(move.date)`. En facturas en moneda alterna, todas las líneas salen de `amount_currency`; el test verifica `Σ amount_currency == 0` (y en un caso multi-cuota que difiera entra la línea explícita `alt_rounding`/`alt_only` al publicar, sin violar Principio 6 ni contaminar `invoice_line_ids`).
 - **NC fiscales en Bs sobre facturas USD (`addons/l10n_ve/l10n_ve_seniat/models/account_move_refund_currency.py:26-191`)**: En diarios fiscales venezolanos, `action_post()` convierte `out_refund` de una factura USD a moneda compañía Bs. Gracias a `reversed_entry_id` (D6, D26) y `alt_origin_line_id` (D27), la NC hereda la tasa alterna exacta de la factura original y cierra el 100 % en USD al conciliar.
 - **Tasa manual por línea (`addons/currency/currency_account/models/account_move_line.py:114-133`)**: altera `balance` (Bs), no `amount_currency`; sin efecto en el monto alterno de facturas en moneda alterna.
 - **POS (`addons/currency/currency_pos/models/pos_session.py:474-529`)**: `_oca_book_bank_difference` (`L474-529`) asigna `currency_id = self.currency_id` (usa `amount_currency` en sesiones en moneda alterna y `converted` en sesiones en Bs).
-- **Extracto bancario OCA (`addons/third-party-addons/account_reconcile_oca/models/account_bank_statement_line.py:918-938, 1321-1362`)**: `_reconcile_move_line_vals` (`L918-938`) no persiste `is_exchange_counterpart` y deja `currency_id = line_currency_id, amount_currency = 0`. `_is_alt_fx_line()` la detecta genéricamente (cuenta de ganancia/pérdida cambiaria de la compañía + `amount_currency == 0` en asiento de extracto) y §6.2 le asigna `delta` incondicionalmente antes del tope `rounding_cap`.
+- **Extracto bancario OCA (`addons/third-party-addons/account_reconcile_oca/models/account_bank_statement_line.py:771-884, 918-938, 1321-1362`)**: `_reconcile_move_line_vals` (`L918-938`) no persiste `is_exchange_counterpart` y deja `currency_id = line_currency_id, amount_currency = 0`; en modo `keep` (`L815-825`) crea un asiento bancario separado con `statement_line_id = False`, y en modo `edit` (`L771-814`) muta líneas de un asiento ya publicado dentro de `with move._check_balanced(container):` (incluyendo un `write()` interno antes de crear reemplazos) y llama inmediatamente a `reconcile()`. Por ello `_is_alt_fx_line()` evalúa `bool(account_id)` + `statement_line_id or journal_id.type in ('bank', 'cash', 'credit')` + cuenta FX + `currency_id != company_currency` + `amount_currency == 0` + `balance != 0`, y `_check_balanced()` (protegido contra recursión anidada) recalcula sincrónicamente en el marco más externo antes de `reconcile()`.
+
+### 6.4 Contratos fijados en F1 para F2 y F3a (Fuente Única de Verdad)
+
+Esta sección fija la interfaz pública entre **F1 (`currency_alt_account` núcleo)**, **F2 (conciliación)** y **F3a (`currency_alt_stock`)**, permitiendo ejecutar `F2 ∥ F3a` en paralelo sin duplicar las definiciones completas de §4.1 ni los flujos detallados de §7.2 (especificación y plan de implementación F1 en [F1_DESIGN.md](F1_DESIGN.md)).
+
+#### A. Propiedad de esquema por fase (referencia a §4.1 y §4.2)
+
+- **Congelado en F1 (`currency_alt_account` núcleo):**
+  - `res.company`: `alt_currency_id`, `alt_fx_journal_id` (bloqueo de `type`/`company_id` en `account.journal`).
+  - `res.config.settings`: `alt_currency_id`, `alt_fx_journal_id`.
+  - `account.move`: `alt_currency_id` (`store=False`, reutilizado por F2), `alt_rate` (`copy=False`), `alt_rate_origin_move_id` (`ondelete='set null', copy=False, index='btree_not_null'`).
+  - `account.move.line`: `display_type` (`selection_add=[('alt_rounding', ...)]`, `ondelete={'alt_rounding': 'set rounding'}`), `alt_currency_id` (`store=False`), `balance_alt` (`default=0.0, copy=False`), `debit_alt` / `credit_alt` (`compute='_compute_debit_credit_alt', readonly=True, default=0.0, copy=False`), `alt_source` (`readonly=True, copy=False`, 7 valores cerrados v1: `manual`, `alt_only`, `stock`, `reversal`, `fx`, `amount_currency`, `converted`), `alt_manual` (`default=False, copy=False, groups='account.group_account_manager'`), `alt_origin_line_id` (`ondelete='set null', readonly=True, copy=False, index='btree_not_null'`).
+  - Claves de contexto documentadas en §4.2: `alt_rate_from_move_id`, `alt_creating_exchange_move`, `alt_internal_write`, `alt_reversing_moves`, `alt_skip_check_balanced_recompute`.
+- **Diferido a F2 (fuera de F1, sobre `currency_alt_account`):** `account.move.{alt_open_diff_count, alt_open_diff_amount}`, `account.partial.reconcile.{alt_currency_id, alt_diff, alt_diff_state, alt_move_id}` (con índice parcial D31), y `account.change.lock.date.{alt_currency_id, alt_open_diff_count, alt_open_diff_amount}`.
+
+#### B. Métodos y hooks soportados para F2 y F3a
+
+| Modelo | Firma del método / hook | Precondiciones y garantías de F1 | Consumidores |
+|---|---|---|---|
+| `res.company` | `_get_alt_rate(self, rate_date, move=None) -> float` | `self.ensure_one()`. Resuelve `comp_raw / alt_raw` usando `res.currency._get_rates(self, rate_date)` (`name <= date`, `self.root_id`); lanza `UserError` si no existe tasa en `res.currency.rate` (`alt_rate_date is None` o `<= 0`) y emite `_logger.warning` si `alt_rate_date > rate_date`. `account.move._get_company_per_alt_rate(rate_date)` delega directamente aquí. | **F1**, **F2**, **F3a/F3b** (`stock.move`, `stock.landed.cost`, `sale.order.line` sin requerir `account.move`). |
+| `account.move.line` | `_compute_lines_alt_amounts(self) -> dict[int, float]` | Hook por lote invocado una vez sobre `accountable_lines` (en `_compute_move_alt_amounts`) y una vez sobre `cogs_lines` (en `_create_cogs_lines`), **después** de fijar `move.alt_rate`. Su implementación base en F1 delega línea a línea a `_compute_line_alt_amount()`. Para toda clave presente con valor no `None`, F1 aplica `alt_currency.round(...)` y asigna `alt_source = 'stock'`. | **F3a** (`currency_alt_stock`), **F3b** (`currency_alt_stock_landed_costs`) — sobrescribir por lote vía `super()` evitando N+1. |
+| `account.move.line` | `_compute_line_alt_amount(self) -> float \| None` | `self.ensure_one()`. Hook por línea invocado por la implementación base de `_compute_lines_alt_amounts()`. Base en F1 retorna `None`. | **F3a/F3b** o extensiones simples por línea. |
+| `account.move.line` | `_is_alt_fx_line(self) -> bool` | `self.ensure_one()`. Detecta líneas FX de extracto bancario (`bool(account_id)`, `statement_line_id` o `journal_id.type in ('bank', 'cash', 'credit')`, cuenta FX de la compañía, `currency_id != company_currency`, `amount_currency == 0`, `balance != 0`). Extensible vía `super()`. | **F1/F2/F6** (OCA `edit`/`keep`, extensiones bancarias). |
+| `account.move` | `_write_alt_amounts(self, line_vals_by_id: dict[int, dict]) -> None` | Intermediario único de escritura interna sobre líneas de `self` (claves permitidas por línea: `{"balance_alt", "alt_source"}`; verifica pertenencia a `self.line_ids`; redondea `balance_alt` con `alt_currency.round`). Ejecuta con token sentinel `_ALT_INTERNAL_WRITE_TOKEN` (infalsificable vía RPC) + `skip_invoice_sync=True, check_move_validity=False, skip_account_move_synchronization=True`; `@api.depends` deriva `debit_alt`/`credit_alt` y `account.move.line.write()` encola `cr.precommit`. Compatible con asientos publicados y `restrict_mode_hash_table=True`. | **F1**, **F2** (`set_fx_move_alt_balance` sobre `exchange_move`), **F3a** (`stock.move._update_accounting_entries`). |
+| `account.move` | `_create_alt_only_move(self, vals)` y `_with_alt_exchange_move_context(self, records)` | Helpers privados `@api.model` en `account.move` (no invocables vía RPC) que inyectan los tokens sentinel `_ALT_INTERNAL_WRITE_TOKEN` / `_ALT_CREATING_EXCHANGE_MOVE_TOKEN`. `_create_alt_only_move(vals)` valida `move_type == 'entry'` y `state == 'draft'`, resuelve la compañía destino (`vals["company_id"]`, o `journal.company_id`, o `self.env.company`), lanza `UserError` si `not company.alt_currency_id`, `not company.alt_fx_journal_id` o `journal != company.alt_fx_journal_id`, y fuerza `move_type='entry', state='draft'` (sobrescribiendo cualquier `default_move_type`/`default_state` de contexto) al crear un asiento en **borrador** (`balance=0, amount_currency=0, currency_id=company.currency_id, balance_alt=±monto, alt_source='alt_only'`); el llamador lo publica por separado y cualquier `delta != 0` en `alt_fx_journal_id` lanza `ValidationError` (`allow_rounding_line=False`). En F2, `_create_exchange_difference_moves` invoca `scoped_self = self.env["account.move"]._with_alt_exchange_move_context(self)` y delega `super(AccountMoveLine, scoped_self)._create_exchange_difference_moves(...)`. | **F2**, **F3a**. |
+| `account.move` | `_post(self, soft=True)`, `write({'state': 'posted'})` y `_create_cogs_lines()` | Al ejecutarse `to_post.write({'state': 'posted'})` dentro de `_post()`, F1 adquiere `SELECT id FROM res_company WHERE id IN %s ORDER BY id FOR KEY SHARE` (compatible con `REPEATABLE READ` de Odoo 20, sin bloqueo entre publicaciones concurrentes ni actualizaciones no relacionadas de `res_company`, y con `SerializationFailure` automático frente a `FOR UPDATE` en `res.company.write()`), sella `alt_rate`, `balance_alt` y cualquier `alt_rounding` (solo fuera de `alt_fx_journal_id`) **antes** de `_hash_moves()` y **antes** de `_reconcile_plan()`. `_create_cogs_lines()` corre bajo `_ALT_SKIP_CHECK_BALANCED_TOKEN` y calcula pares COGS vía `_compute_lines_alt_amounts()`. `_post()` y `cr.precommit` validan `_check_alt_balanced()` (balance + signo). | **F2** (`_reconcile_plan` / `partial.create()` leen `balance_alt` ya finalizados), **F3a**. |
+| `account.move` | `_reverse_moves(self, default_values_list=None, cancel=False)` | Pasa `cancel=cancel` intacto a `super()` bajo token sentinel `_ALT_REVERSING_MOVES_TOKEN` (nunca `alt_internal_write`, para que `draft → posted` siga ejecutando `alt_rate` y la guarda de `alt_fx_journal_id`; `_prepare_external_alt_vals` exime la creación de líneas `alt_source='alt_only'` en `alt_fx_journal_id` bajo `_ALT_REVERSING_MOVES_TOKEN`). Re-vincula líneas dinámicas (`tax`/`payment_term`) en borrador tras `super()` y en la transición `draft → posted` si `cancel=True`. | **F2** (`reverse_alt_only_move` en `partial.unlink()`, guardas en `button_draft`/`unlink`/`_reverse_moves`). |
+| `account.move` | `_check_balanced(self, container)` | Protegido contra recursión anidada (`_disable_recursion`); solo el marco más externo recalcula sincrónicamente asientos ya publicados cuyas líneas mutaron fuera de `_ALT_INTERNAL_WRITE_TOKEN` y `_ALT_SKIP_CHECK_BALANCED_TOKEN` (`allow_rounding_line = not move.inalterable_hash and move.journal_id != move.company_id.alt_fx_journal_id`). | **F2/F6** (OCA `_reconcile_bank_line_edit` antes de `reconcile()`). |
+
+#### C. Frontera de extensión de F2 en `account.partial.reconcile` (resumen contractual de §7.1–§7.3)
+
+F1 no crea columnas ni overrides en `account.partial.reconcile`. En Fase F2 (sobre `currency_alt_account` + `l10n_ve_withholding`), F2 implementa §7.1–§7.3 apoyándose en los contratos de §6.4 B:
+1.  **Campos en `account.partial.reconcile` (§4.1):** `alt_currency_id`, `alt_diff`, `alt_diff_state`, `alt_move_id` e índice parcial D31.
+2.  **Overrides acoplados en `account.partial.reconcile.{create, write, unlink}` (§7.2):** `create` calcula `alt_diff` y `alt_diff_state` (`none` / `open`); `write({'exchange_move_id': ...})` invoca `exchange_move._write_alt_amounts(...)` con `alt_source='fx'`; `unlink` revierte `alt_move_id` vía `_reverse_moves(..., cancel=True)` antes de `super().unlink()`.
+3.  **Overrides de conciliación y UI (§7.1–§7.3):** `_create_exchange_difference_moves` delega sobre `self.env["account.move"]._with_alt_exchange_move_context(self)`; `_prepare_move_line_residual_amounts` aplica D9/D26; `action_create_alt_fx_entry` crea `alt_only` vía `account.move._create_alt_only_move(...)`; `account.move.{button_draft, unlink, _reverse_moves}` protegen `partial.alt_move_id`; vistas banner factura Bs, lista de diferencias y aviso `account.change.lock.date` (D22, D31); retenciones en `l10n_ve_withholding` pasan `alt_rate_from_move_id` (D10).
 
 ---
 
@@ -327,7 +388,7 @@ if not alt_currency.is_zero(delta):
 Override activo **solo cuando `company.alt_currency_id` está configurado**, acotado explícitamente mediante `reversed_entry_id` y `move_type` (evitando corromper `factura USD × NC/asiento Bs independiente` y soportando NC fiscales en Bs de `l10n_ve_seniat`):
 
 ```python
-# Dentro del override de _prepare_move_line_residual_amounts (firma core a confirmar en F2):
+# Dentro del override de _prepare_move_line_residual_amounts (firma core verificada @ 7d8d985d0, §10.3):
 def get_odoo_rate(aml, other_aml, currency):
     if forced_rate:
         return forced_rate
@@ -365,7 +426,8 @@ def get_odoo_rate(aml, other_aml, currency):
 
 ```python
 # 0. En _create_exchange_difference_moves():
-#    Ejecutar con contexto alt_creating_exchange_move=True para que exchange_move._post()
+#    Ejecutar super() sobre self.env["account.move"]._with_alt_exchange_move_context(self)
+#    (token sentinel _ALT_CREATING_EXCHANGE_MOVE_TOKEN) para que exchange_move._post()
 #    inicialice sus líneas con alt_source = 'fx' y balance_alt = 0.0 (nunca 'converted').
 
 # 1. En account.partial.reconcile.create() (no-op si not company.alt_currency_id):
@@ -566,10 +628,24 @@ Ya fusionado en `l10n_ve` HEAD (`2f1c271`, PR #58) y `currency` HEAD (`3d3aa6c`,
   - `forced_rate_from_register_payment` (`pr_payments/models/account_payment_register.py:712`).
   - `stock.move._set_value`, `_get_value_from_quotation`, `_get_value_from_account_move`, `_get_value_from_bill`, `_get_cost_ratio`, `move.is_in`, `move.is_out`, `move._get_valued_qty()` (`import-addons/import_logistics/models/stock_move.py:104-182`, `purchase_order.py:189`).
   - Todos los archivos de reportes verificados en §9.1–9.3 y §6.3.
-- **Símbolos internos de Odoo 20 core (repo Odoo 20 no montado en este workspace — verificar firma exacta contra HEAD de Odoo 20 al iniciar cada fase):**
-  - F1: `account.move._get_unbalanced_moves`, `account.move._reverse_move_vals` / `_prepare_default_reversal`, `account.move.line._compute_debit_credit`, `is_storno`, `automatic_balancing`.
-  - F2: `account.move.line._prepare_move_line_residual_amounts` (y clausuras `get_odoo_rate`, `is_payment`, `get_accounting_rate`), `account.move.line._reconcile_plan`, `account.move.line._create_exchange_difference_moves`, campos de fecha en `account.change.lock.date` (`fiscalyear_lock_date`, `hard_lock_date`).
-  - F3a/F3b: `stock.move.VALUATION_DICT`, `_get_value_data`, `_get_account_move_line_vals`, `_update_accounting_entries`, `_compute_remaining_value`, `stock.move.{value, remaining_value, remaining_qty}`, parámetro `recompute_date`, `product.product.{total_value, _get_fifo_value, _get_fifo_stack, _run_avco, _update_standard_price}`, `stock_landed_costs` (`_get_value_from_extra`, `_get_value_from_std_price`), `product.pricelist.item.base`, `sale.order.line.{purchase_price, margin}`.
+- **Símbolos internos de Odoo 20 core (matriz verificada contra Odoo 20 HEAD `7d8d985d0` / pendientes):**
+
+| Fase | Modelo y símbolo | Estado | Firma exacta y nota de contrato |
+|---|---|---|---|
+| F1 | `odoo.sql_db.Connection.cursor` | **Verificado @ `7d8d985d0`** | `odoo/sql_db.py:799-808`: abre cada cursor con `ISOLATION_LEVEL_REPEATABLE_READ`; por ello el bloqueo concurrente de `res.company.{alt_currency_id, alt_fx_journal_id}` usa `SELECT ... FOR KEY SHARE` / `FOR UPDATE` sobre `res_company` + cursor fresco en `res.company.write()` fuera de test mode. |
+| F1 | `res.currency._get_rates` | **Verificado @ `7d8d985d0`** | `odoo/addons/base/models/res_currency.py:171-213`: `_get_rates(self, company, date) -> dict[int, tuple[float, date \| None]]`; usa `company.root_id` y `cr.cache` si `not self`; `rate_date is None` ⇔ 0 filas en `res.currency.rate` (sobrescrito por `currency_rate_update` con `name <= date`). |
+| F1 | `account.move._post`, `write` y `_field_will_change_list` | **Verificado @ `7d8d985d0`** | `account_move.py:4014-4142, 6164-6436, 7922-7927`: `_post(self, soft=True)` fija `invoice_date`, filtra `future_moves`, ajusta `date` por cierres, expande `to_post`, llama `to_post.write({'state': 'posted', 'posted_before': True})` (que corre `_hash_moves()` en `L4128`), luego `_create_cogs_lines()` (`L6379`) y `_reconcile_plan()` (`L6408`); `write()` valida `unmodifiable_fields` (`L4020-4027`, 9 campos) con `_field_will_change_list` (`L4033, L7922-7927`) salvo `skip_readonly_check=True` (`L4082`). |
+| F1 | `account.move._create_cogs_lines` | **Verificado @ `7d8d985d0`** | `account_move.py:6008-6046` (vive en core `account`, no solo `stock_account`): retorna `account.move.line` creadas tras `state='posted'`. |
+| F1 | `account.move._check_balanced`, `_get_unbalanced_moves` y `_disable_recursion` | **Verificado @ `7d8d985d0`** | `account_move.py:2945-2984, 7929-7956`: `@contextmanager _check_balanced(self, container)` opera sobre `container['records']` y SQL `HAVING ROUND(SUM(line.balance), currency.decimal_places) != 0`; `_disable_recursion(self, container, key, default, target)` usa `StackMap` transaccional en `self.env.cr.cache['account_disable_recursion_stack']` (protege marcos anidados con `container` distinto como OCA `_reconcile_bank_line_edit`). |
+| F1 | `account.move._get_automatic_balancing_account` | **Verificado @ `7d8d985d0`** | `account_move.py:3274-3322`: retorna `int \| False`; **no existe** campo `automatic_balancing` en `account.move.line`; `_sync_unbalanced_lines` usa `move._get_automatic_balancing_account()` → cubierto por `_is_automatic_balancing_line()`. |
+| F1 | `account.move._reverse_moves`, `copy_data` y `button_draft` | **Verificado @ `7d8d985d0`** | `account_move.py:3883-3902, 5921-5960, 6963-6983`: **no existen** `_reverse_move_vals` ni `_prepare_default_reversal`; `_reverse_moves` usa `move.copy(default_values)` + `_sync_dynamic_lines` → enlace vía `copy_data` (`alt_reversing_moves=_ALT_REVERSING_MOVES_TOKEN`) + re-vinculación 1-a-1 `_bind_reversal_origin_lines()`; `button_draft()` reinicia `state='draft'` y elimina líneas `cogs`. |
+| F1 | `account.move.invoice_line_ids` y `account.move.line.display_type` | **Verificado @ `7d8d985d0`** | `account_move.py:374-380`, `account_move_line.py:385-403`: `invoice_line_ids` filtra `('product', 'line_section', 'line_subsection', 'line_note')`; `display_type` no tiene `default` y `'rounding'` es borrado por `_recompute_cash_rounding_lines` (`L3237`) → se añade `display_type='alt_rounding'` con `ondelete={'alt_rounding': 'set rounding'}`. |
+| F1 | `account.move.line._compute_debit_credit`, `is_storno` y restricciones SQL | **Verificado @ `7d8d985d0`** | `account_move_line.py:93-97, 548-563, 858-867`: `is_storno` es `Boolean(store=True)` en `account.move.line`; `_check_credit_debit`, `_check_amount_currency_balance_sign`, `_check_accountable_required_fields` y `_check_non_accountable_fields_null` compatibles con líneas `alt_rounding` (`balance=0, amount_currency=0, account_id` FX). |
+| F1 | `account.move.line._compute_currency_id`, `_compute_currency_rate` y `copy_data` | **Verificado @ `7d8d985d0`** | `account_move_line.py:641-649, 868-884, 2451-2467`: `_compute_currency_id` y `_compute_currency_rate` extendidos para `display_type == 'alt_rounding'` → `company_currency_id` y `1.0`; `copy_data` inyecta `alt_origin_line_id` bajo `alt_reversing_moves`. |
+| F2 | `account.move.line._prepare_move_line_residual_amounts`, `_reconcile_plan`, `_create_exchange_difference_moves` | **Verificado @ `7d8d985d0`** | `account_move_line.py:2508-2580, 3142-3260, 3454-3506`: clausuras `get_odoo_rate` / `get_accounting_rate` y `self.is_payment(...)` confirmadas; `_reconcile_plan_with_sync` crea parciales (`L3216`), crea `exchange_moves` (`L3226`) y luego asigna `partial.exchange_move_id` (`L3239`). |
+| F2 | `account.partial.reconcile.{create, unlink}` | **Verificado @ `7d8d985d0`** | `account_partial_reconcile.py:107-178`: `unlink()` revierte `exchange_move_id` antes de `super().unlink()`, `create(vals_list)` actualiza pagos y `matching_number`. |
+| F2 | `account.change.lock.date` (`fiscalyear_lock_date`, `hard_lock_date`) | Pendiente (al iniciar F2) | Confirmar nombres exactos de campos de fecha y vista del asistente en Odoo 20 HEAD. |
+| F3a/F3b | `stock.move` (`VALUATION_DICT`, `_get_value_data`, `_get_account_move_line_vals`, `_update_accounting_entries`, `remaining_value`, `recompute_date`), `product.product` (`_get_fifo_value`, `_run_avco`, `_update_standard_price`), `stock_landed_costs`, `product.pricelist.item.base`, `sale.order.line.{purchase_price, margin}` | Pendiente (al iniciar F3a/F3b) | Confirmar firmas exactas contra el repo Odoo 20 (rama `20.0`) al iniciar F3a/F3b. |
 
 ---
 
@@ -605,7 +681,7 @@ Tasas consecutivas de prueba: `100`, `125`, `200`, `300` Bs/USD; compañía Bs c
 
 ## 12. Fases de entrega (DAG coherente con D22–D31)
 
-Cada fase es una sesión EGM independiente con sus propios manifiestos de archivos y plan de rollback. Las fases multi-repositorio se fusionan en orden **proveedor → consumidor** (un PR por repositorio).
+Cada fase es una sesión de diseño e implementación independiente con sus propios manifiestos de archivos y plan de rollback. Las fases multi-repositorio se fusionan en orden **proveedor → consumidor** (un PR por repositorio).
 
 | Fase | Estado | Repo(s) y orden de PR | Contenido | Depende de | Validación al cierre |
 |---|---|---|---|---|---|
@@ -635,7 +711,7 @@ Cada fase es una sesión EGM independiente con sus propios manifiestos de archiv
 - **Tasas BCV ausentes o desactualizadas:** Mitigación: `UserError` (solo si `company.alt_currency_id` está configurado, evaluando `company.root_id` y tasas globales, D29) + alertas existentes de `currency_old_rate_notify`.
 - **Importaciones con `check_move_validity=False`:** Mitigación: cálculo y validación `_check_alt_balanced()` obligatorios al publicar y en `cr.precommit`.
 - **Divergencia CE vs EE en reportes:** Mitigación: lógica compartida en `l10n_ve_report_adapter_mixin.py` y ejecución obligatoria de Escenarios 19–21 sobre ambos motores (EE primero).
-- **Firmas internas de Odoo 20 core no presentes en este workspace (§10.3):** Mitigación: verificar contra HEAD del repo Odoo 20 al abrir las sesiones de implementación de F1, F2 y F3a antes de escribir código.
+- **Firmas internas de Odoo 20 core aún pendientes (§10.3):** Mitigación: los símbolos de F1 y base de F2 ya fueron verificados contra Odoo 20 HEAD `7d8d985d0`; verificar `account.change.lock.date` al abrir F2 y los símbolos de `stock_account`/`sale_stock_margin` al abrir F3a/F3b antes de escribir código.
 - **Permisos, idempotencia y auditoría de acciones manuales (`alt_manual`, `action_create_alt_fx_entry`, `action_mark_alt_diff_left`):** Mitigación: restringido a `account.group_account_manager`, `SELECT ... FOR UPDATE` + guarda de estado `open`, y `ValidationError` si cualquier línea `alt_manual` deja descuadre.
 
 ---
