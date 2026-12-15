@@ -3,6 +3,11 @@ import { patch } from "@web/core/utils/patch";
 import { EventBus } from "@odoo/owl";
 
 import { getPaymentMethodCurrency } from "@currency_pos/app/utils/payment_currency_utils";
+import {
+    resolveProductInfoVariant,
+    resolveProductVariantRecords,
+    resolveSavedProductVariants,
+} from "@currency_pos/app/utils/product_price_utils";
 
 patch(PosStore.prototype, {
     async setup(...args) {
@@ -95,37 +100,40 @@ patch(PosStore.prototype, {
     },
 
     async currencyPosApplyProductPrices(products) {
-        const productList = (products || []).filter((product) => product?.id);
+        const productList = resolveProductVariantRecords(products, this.models);
         if (!productList.length || !this.config?.id) {
             return productList;
         }
-        const prices = await this.data.call(
-            "product.product",
-            "currency_pos_get_product_prices",
-            [productList.map((product) => product.id), this.config.id]
-        );
         const posCurrencyId = this.currency?.id;
-        for (const product of productList) {
-            const converted = prices[product.id];
-            if (!converted) {
-                continue;
+        for (let index = 0; index < productList.length; index += 50) {
+            const batch = productList.slice(index, index + 50);
+            const prices = await this.data.call(
+                "product.product",
+                "currency_pos_get_product_prices",
+                [batch.map((product) => product.id), this.config.id]
+            );
+            for (const product of batch) {
+                const converted = prices[product.id];
+                if (!converted) {
+                    continue;
+                }
+                product.update({
+                    lst_price: converted.lst_price,
+                    standard_price: converted.standard_price,
+                });
+                product.currency_pos_lst_price = converted.currency_pos_lst_price;
+                product.currency_pos_standard_price = converted.currency_pos_standard_price;
+                product._currencyPosPriceCurrencyId =
+                    converted._currency_pos_price_currency_id || posCurrencyId;
+                // Odoo 19's `.raw` getter returns a deeply immutable snapshot
+                // (related_models/base.js: `deepImmutable(this[RAW_SYMBOL],
+                // "Raw data cannot be modified", ...)`); writing to it, which
+                // used to be tolerated, now throws. These ad-hoc cache fields
+                // only need to survive for the current session, so the plain
+                // property assignments above are enough -- there is no
+                // supported way to also mirror them onto the immutable raw
+                // snapshot anymore.
             }
-            product.update({
-                lst_price: converted.lst_price,
-                standard_price: converted.standard_price,
-            });
-            product.currency_pos_lst_price = converted.currency_pos_lst_price;
-            product.currency_pos_standard_price = converted.currency_pos_standard_price;
-            product._currencyPosPriceCurrencyId =
-                converted._currency_pos_price_currency_id || posCurrencyId;
-            // Odoo 19's `.raw` getter returns a deeply immutable snapshot
-            // (related_models/base.js: `deepImmutable(this[RAW_SYMBOL],
-            // "Raw data cannot be modified", ...)`); writing to it, which
-            // used to be tolerated, now throws. These ad-hoc cache fields
-            // only need to survive for the current session, so the plain
-            // property assignments above are enough -- there is no
-            // supported way to also mirror them onto the immutable raw
-            // snapshot anymore.
         }
         return productList;
     },
@@ -162,13 +170,11 @@ patch(PosStore.prototype, {
         this.action.doAction = (actionRequest, options = {}) => {
             if (options?.props?.onSave) {
                 const originalOnSave = options.props.onSave;
-                options.props.onSave = async (record) => {
-                    await originalOnSave(record);
-                    const productRecord = this.models["product.product"].get(
-                        record.evalContext.id
-                    );
-                    if (productRecord) {
-                        await this.currencyPosApplyProductPrices([productRecord]);
+                options.props.onSave = async (record, ...rest) => {
+                    await originalOnSave(record, ...rest);
+                    const variants = resolveSavedProductVariants(record, this.models);
+                    if (variants.length) {
+                        await this.currencyPosApplyProductPrices(variants);
                     }
                 };
             }
@@ -239,7 +245,7 @@ patch(PosStore.prototype, {
     // margin computation reads the record's (now already-converted)
     // lst_price/standard_price directly.
     async getProductInfo(productTemplate, quantity, priceExtra = 0, productProduct = false) {
-        const product = productProduct || productTemplate;
+        const product = resolveProductInfoVariant(productTemplate, productProduct, this.models);
         if (product) {
             await this.currencyPosApplyProductPrices([product]);
         }
@@ -255,7 +261,14 @@ patch(PosStore.prototype, {
             priceExtra,
             result?.productInfo
         );
-        if (product && result?.productInfo?.all_prices) {
+        const isMultiVariantTemplate =
+            !productProduct &&
+            resolveProductVariantRecords([productTemplate], this.models).length > 1;
+        const standardPriceSource = isMultiVariantTemplate
+            ? productTemplate
+            : product || productTemplate;
+        const standardPrice = standardPriceSource?.standard_price;
+        if (Number.isFinite(standardPrice) && result?.productInfo?.all_prices) {
             // `currencyPosApplyProductPrices()` above already wrote the
             // backend-converted standard_price onto `product` before
             // super.getProductInfo() ran, so use it directly here instead
@@ -264,7 +277,6 @@ patch(PosStore.prototype, {
             // through convertCurrency()'s own cached client-side exchange
             // rate, which can disagree with the rate the backend actually
             // used for currency_pos_get_product_prices().
-            const standardPrice = product.standard_price;
             const priceWithoutTax = result.productInfo.all_prices.price_without_tax;
             const margin = priceWithoutTax - standardPrice;
             result.costCurrency = this.env.utils.formatCurrency(standardPrice);
