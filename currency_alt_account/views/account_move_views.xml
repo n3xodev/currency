@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl). -->
+<odoo>
+    <record id="view_move_form" model="ir.ui.view">
+        <field name="name">account.move.form.inherit.currency.alt</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/field[@name='company_currency_id']" position="after">
+                <field name="alt_currency_id" invisible="1" />
+            </xpath>
+            <xpath expr="//group[@id='header_right_group']" position="inside">
+                <field name="alt_rate" invisible="not alt_currency_id" />
+                <field
+                    name="alt_rate_origin_move_id"
+                    invisible="not alt_rate_origin_move_id"
+                />
+            </xpath>
+            <xpath
+                expr="//page[@id='aml_tab']//field[@name='line_ids']/list/field[@name='credit']"
+                position="after"
+            >
+                <field name="alt_currency_id" column_invisible="1" />
+                <field
+                    name="debit_alt"
+                    sum="Total Debit (Alt)"
+                    optional="show"
+                    column_invisible="not parent.alt_currency_id"
+                    invisible="display_type in ('line_section', 'line_subsection', 'line_note')"
+                />
+                <field
+                    name="credit_alt"
+                    sum="Total Credit (Alt)"
+                    optional="show"
+                    column_invisible="not parent.alt_currency_id"
+                    invisible="display_type in ('line_section', 'line_subsection', 'line_note')"
+                />
+                <field
+                    name="balance_alt"
+                    optional="hide"
+                    column_invisible="not parent.alt_currency_id"
+                    invisible="display_type in ('line_section', 'line_subsection', 'line_note')"
+                    readonly="parent.state != 'draft' or parent.move_type != 'entry'"
+                    groups="account.group_account_manager"
+                />
+                <field
+                    name="alt_manual"
+                    optional="hide"
+                    column_invisible="not parent.alt_currency_id or parent.move_type != 'entry'"
+                    invisible="display_type in ('line_section', 'line_subsection', 'line_note')"
+                    readonly="parent.state != 'draft'"
+                    groups="account.group_account_manager"
+                />
+                <field
+                    name="alt_source"
+                    optional="hide"
+                    column_invisible="not parent.alt_currency_id"
+                />
+            </xpath>
+        </field>
+    </record>
+</odoo>

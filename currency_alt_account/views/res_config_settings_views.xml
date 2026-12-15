@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl). -->
+<odoo>
+    <record id="res_config_settings_view_form" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.currency.alt</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="account.res_config_settings_view_form" />
+        <field name="arch" type="xml">
+            <xpath
+                expr="//block[@name='main_currency_setting_container']"
+                position="inside"
+            >
+                <setting
+                    id="alt_currency_setting"
+                    string="Alternate Currency"
+                    company_dependent="1"
+                    help="Optional reporting currency persisted historically on journal items."
+                >
+                    <div class="content-group">
+                        <!-- Keep alt_fx_journal_id domain evaluable when base.group_system lacks account.group_account_user -->
+                        <field
+                            name="currency_exchange_journal_id"
+                            invisible="1"
+                            groups="!account.group_account_user"
+                        />
+                        <div class="row mt16">
+                            <label
+                                for="alt_currency_id"
+                                class="col-lg-3 o_light_label"
+                            />
+                            <field
+                                name="alt_currency_id"
+                                options="{'no_create': True, 'no_open': True}"
+                            />
+                        </div>
+                        <div class="row mt16" invisible="not alt_currency_id">
+                            <label
+                                for="alt_fx_journal_id"
+                                class="col-lg-3 o_light_label"
+                            />
+                            <field
+                                name="alt_fx_journal_id"
+                                options="{'no_create': True}"
+                            />
+                        </div>
+                    </div>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>
